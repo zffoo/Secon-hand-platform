@@ -1,0 +1,191 @@
+import React, { useState, useEffect } from "react";
+import { FaEdit, FaShoppingCart } from "react-icons/fa";
+import { useAuth } from "../../context/authContext";
+import { Link, useNavigate } from "react-router-dom";
+import Dialog from "./Dialog";
+import Loading from "../Utility/Loading";
+
+const ProductDetails = ({ productId }) => {
+  const { user } = useAuth();
+  const navigate = useNavigate();
+  const userId = user ? user.id : null;
+  const [clickedButtonId, setClickedButtonId] = useState(null);
+  const [productDetails, setProductDetails] = useState(null);
+
+  const [isDialogOpen, setDialogOpen] = useState(false);
+
+  const handleConfirmPurchase = async (userData) => {
+    try {
+      const response = await fetch(
+        `/api/products/${productId}/purchase`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Authorization": `Bearer ${localStorage.getItem("token")}`,
+          },
+          body: JSON.stringify(userData), // 把 Dialog 填写的收货信息传到后端
+        }
+      );
+      
+      if (response.ok) {
+        alert("购买成功！");
+        // Refresh product details by fetching from API again
+        const refreshResponse = await fetch(
+          `/api/products/${productId}`
+        );
+        if (refreshResponse.ok) {
+          const refreshedData = await refreshResponse.json();
+          setProductDetails(refreshedData);
+        }
+      } else {
+        const errorData = await response.json();
+        alert(errorData.message || "Purchase failed");
+      }
+    } catch (error) {
+      console.error("Purchase error:", error);
+      alert("Network error, please try again");
+    }
+    setDialogOpen(false);
+  };
+
+  const handleAddToCart = (productId) => {
+    if (!userId) {
+      alert("请先登录后再购买");
+      navigate("/login");
+      return;
+    }
+    setClickedButtonId(productId);
+    setDialogOpen(true);
+    setTimeout(() => {
+      setClickedButtonId(null);
+    }, 1000); // Change the delay time as needed
+    // Your actual add to cart logic can be added here
+  };
+
+  useEffect(() => {
+    // Fetch the product details from the API using the productID from the URL params
+    const fetchProductDetails = async () => {
+      try {
+        const response = await fetch(
+          `/api/products/${productId}`
+        ); // Replace with your API endpoint
+        if (response.ok) {
+          const data = await response.json();
+          setProductDetails(data);
+        } else {
+          console.error("Failed to fetch product details");
+        }
+      } catch (error) {
+        console.error(error);
+      }
+    };
+
+    fetchProductDetails();
+  }, [productId]);
+
+  if (!productDetails) {
+    return <Loading />;
+  }
+
+  return (
+    <div className="rounded-lg shadow-md m-4 transition duration-300 hover:shadow-lg bg-gradient-to-r from-gray-200 via-gray-100 to-gray-200">
+      {userId === productDetails.uploadedBy?.id && (
+        <Link
+          to={`/product/${productId}/edit`}
+          className="bg-gray-900 p-2 hover:text-yellow-500 text-white border-b-2 border-transparent font-semibold mb-4 inline-flex items-center gap-2 transform hover:scale-105 hover:shadow-2xl rounded-tl-lg rounded-br-lg transition-transform duration-300"
+        >
+          <span className="text-xl">
+            <FaEdit />
+          </span>
+          <div>编辑</div>
+        </Link>
+      )}
+      <div className="flex flex-col md:flex-row p-4">
+        <img
+          src={productDetails.images[0]}
+          alt={productDetails.name}
+          className="w-full md:w-1/2 h-auto rounded-lg"
+        />
+        <div className="md:ml-6 mt-4 md:mt-0">
+          <h1 className="text-3xl font-semibold">{productDetails.name}</h1>
+          <p className="text-gray-500 mt-2">
+            发布者：{productDetails.uploadedBy?.name || '未知'}
+          </p>
+          <p className="text-2xl font-semibold mt-4">
+            ¥{parseFloat(productDetails.price.$numberDecimal).toFixed(2)}
+          </p>
+          <p className="text-gray-600 mt-2">
+            库存: {productDetails.quantity || 0}
+          </p>
+          <div className="buy-now-button-container">
+            {userId === productDetails.uploadedBy?.id ? (
+              <p className="mt-8 text-lg text-gray-500 italic">这是您的商品</p>
+            ) : (
+              <button
+                className={`mt-8 flex items-center px-5 py-3 rounded text-lg ${
+                  productDetails.status === "sold_out" || productDetails.quantity <= 0
+                    ? "bg-gray-400 cursor-not-allowed"
+                    : clickedButtonId === productDetails._id
+                    ? "bg-green-500"
+                    : "bg-yellow-500 hover:bg-yellow-600"
+                } text-gray-800 transition duration-300 transform`}
+                onClick={() => {
+                  if (productDetails.status !== "sold_out" && productDetails.quantity > 0) {
+                    handleAddToCart(productDetails._id);
+                  } else {
+                    alert("该商品已售罄");
+                  }
+                }}
+                disabled={productDetails.status === "sold_out" || productDetails.quantity <= 0}
+              >
+                <span
+                  className={`mr-2 ${
+                    clickedButtonId === productDetails._id ? "animate-ping" : ""
+                  } transition-transform`}
+                >
+                  <FaShoppingCart />
+                </span>
+                {productDetails.status === "sold_out" || productDetails.quantity <= 0
+                  ? "已售罄"
+                  : "立即购买"}
+              </button>
+            )}
+            <Dialog
+              isOpen={isDialogOpen}
+              onClose={() => setDialogOpen(false)}
+              onSave={handleConfirmPurchase}
+              id={userId}
+            />
+          </div>
+          <div className="mt-8">
+            <h2 className="text-xl font-semibold">描述</h2>
+            <p className="text-gray-900 mt-2">{productDetails.description}</p>
+          </div>
+        </div>
+      </div>
+      <div className="mt-8 p-4">
+        <h2 className="text-xl font-semibold">规格参数</h2>
+        <div className="border-t border-gray-300 mt-2 pt-2">
+          {productDetails.specifications && Array.isArray(productDetails.specifications) && productDetails.specifications.length > 0 ? (
+            <dl className="grid grid-cols-1 md:grid-cols-2 gap-x-4 gap-y-2">
+              {productDetails.specifications.map((spec, index) => (
+                <div
+                  key={index}
+                  className="p-2 text-gray-900 hover:text-yellow-500 transition-transform hover:scale-105 transform-gpu duration-300 hover:bg-gray-900 hover:shadow-md rounded-md"
+                >
+                  <dt className="font-semibold">{spec.key}</dt>
+                  <dd className="text-sm font-medium">{spec.value}</dd>
+                </div>
+              ))}
+            </dl>
+          ) : (
+            <p className="text-gray-500 py-4">暂无规格参数</p>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export default ProductDetails;
